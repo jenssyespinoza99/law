@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
     chatgpt: {
       enabled: true,
       normalModel: 'gpt-6.2-sol',
-      maxModel: 'gpt-6.2-astra-pro',
+      maxModel: 'gpt-6.3-astra',
       prices: {
         'gpt-6.2-sol': { input: 2, output: 10 },
         'gpt-6.2-astra-pro': { input: 8, output: 40 }
@@ -65,7 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
     grok: {
       enabled: true,
       normalModel: 'grok-4.20',
-      maxModel: 'grok-4.6',
+      maxModel: 'grok-4.7',
       prices: {
         'grok-4.20': { input: 1.25, output: 2.5 },
         'grok-4.6': { input: 2, output: 6 }
@@ -83,15 +83,46 @@ export const DEFAULT_SETTINGS: Settings = {
   }
 }
 
+/** Published prices (USD per 1M tokens, Dec 2026). Filled in automatically so you
+ *  don't have to type them; anything you set yourself in Settings wins. */
+const KNOWN_PRICES: Record<ProviderId, Record<string, { input: number; output: number }>> = {
+  claude: {
+    'claude-haiku-5-5': { input: 0.1, output: 0.5 },
+    'claude-sonnet-5-5': { input: 2, output: 10 },
+    'claude-opus-5-5': { input: 4, output: 20 },
+    'claude-fable-5-2': { input: 10, output: 50 }
+  },
+  chatgpt: {
+    'gpt-6.2-sol': { input: 2, output: 10 },
+    'gpt-6.2-astra': { input: 8, output: 40 },
+    'gpt-6.3-astra': { input: 8, output: 40 },
+    'gpt-6.2-astra-pro': { input: 8, output: 40 }
+  },
+  gemini: {
+    'gemini-3.8-flash': { input: 1.5, output: 7.5 },
+    'gemini-4-argon': { input: 4, output: 20 }
+  },
+  grok: {
+    'grok-4.20': { input: 1.25, output: 2.5 },
+    'grok-4.3': { input: 1.25, output: 2.5 },
+    'grok-4.6': { input: 2, output: 6 },
+    'grok-4.7': { input: 2, output: 6 }
+  },
+  perplexity: {
+    'sonar-pro': { input: 3, output: 15 },
+    'sonar-reasoning-pro': { input: 2, output: 8 }
+  }
+}
+
 let settings: Settings | null = null
 export function getSettings(): Settings {
   if (!settings) {
     const saved = readJson<Partial<Settings>>('settings.json', {})
-    settings = {
-      ...DEFAULT_SETTINGS,
-      ...saved,
-      providers: { ...DEFAULT_SETTINGS.providers, ...(saved.providers ?? {}) }
+    const providers = { ...DEFAULT_SETTINGS.providers, ...(saved.providers ?? {}) }
+    for (const p of Object.keys(providers) as ProviderId[]) {
+      providers[p] = { ...providers[p], prices: { ...KNOWN_PRICES[p], ...providers[p].prices } }
     }
+    settings = { ...DEFAULT_SETTINGS, ...saved, providers }
   }
   return settings
 }

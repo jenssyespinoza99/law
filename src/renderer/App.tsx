@@ -3,6 +3,7 @@ import { Activity, Brain, LayoutGrid, Plus, Settings as SettingsIcon, Trash2, Wa
 import type { EngineEvent, Job, ProviderId, Settings, Thread, UpdateStatus, UsageEntry } from '../shared/types'
 import { api } from './api'
 import { Wordmark } from './components/Logo'
+import { AvatarContext } from './components/Avatar'
 import { Button, Progress, cn, money } from './components/ui'
 import Workspace from './views/Workspace'
 import SettingsView from './views/Settings'
@@ -84,6 +85,7 @@ export default function App() {
   const isMac = api().platform === 'darwin'
 
   return (
+    <AvatarContext.Provider value={settings.avatars ?? {}}>
     <div className="flex h-full">
       {/* Sidebar */}
       <aside className="flex w-64 shrink-0 flex-col border-r border-white/[0.06] bg-[#0c0c0c]">
@@ -208,5 +210,6 @@ export default function App() {
         </div>
       </main>
     </div>
+    </AvatarContext.Provider>
   )
 }

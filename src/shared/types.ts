@@ -24,6 +24,8 @@ export interface Settings {
   leadProvider: ProviderId
   providers: Record<ProviderId, ProviderConfig>
   memory: string
+  /** custom picture per AI (small data URL) */
+  avatars?: Partial<Record<ProviderId, string>>
 }
 
 export interface UsageEntry {

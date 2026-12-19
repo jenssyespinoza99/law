@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Check, Eye, EyeOff, Loader2, Trash2 } from 'lucide-react'
+import { Check, Eye, EyeOff, Loader2, Trash2, X } from 'lucide-react'
 import { PROVIDERS, PROVIDER_INFO, type ProviderConfig, type ProviderId, type Settings } from '../../shared/types'
 import { api } from '../api'
+import { Avatar, imageToAvatar } from '../components/Avatar'
 import { Badge, Button, Card, CardTitle, Input, Label, Select, Switch } from '../components/ui'
 
 const KEY_HELP: Record<ProviderId, string> = {
@@ -31,11 +32,15 @@ function ProviderCard({
   cfg,
   hasKey,
   onCfg,
-  onKeys
+  onKeys,
+  hasAvatar,
+  onAvatar
 }: {
   p: ProviderId
   cfg: ProviderConfig
   hasKey: boolean
+  hasAvatar: boolean
+  onAvatar: (dataUrl: string | null) => void
   onCfg: (c: ProviderConfig) => void
   onKeys: (k: Record<ProviderId, boolean>) => void
 }) {
@@ -79,7 +84,36 @@ function ProviderCard({
 
   return (
     <Card>
-      <div className="mb-5 flex items-start gap-3">
+      <div className="mb-5 flex items-start gap-4">
+        <div className="group relative">
+          <label title="Pick a picture for this AI" className="block cursor-pointer">
+            <Avatar p={p} size={48} className="ring-1 ring-white/10 transition-opacity group-hover:opacity-80" />
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (!f) return
+                try {
+                  onAvatar(await imageToAvatar(f))
+                } catch (err: any) {
+                  setMsg({ ok: false, text: clean(err) })
+                }
+              }}
+            />
+          </label>
+          {hasAvatar && (
+            <button
+              title="Remove picture"
+              onClick={() => onAvatar(null)}
+              className="absolute -right-1 -top-1 hidden h-5 w-5 items-center justify-center rounded-full bg-neutral-700 text-neutral-200 group-hover:flex"
+            >
+              <X size={11} />
+            </button>
+          )}
+        </div>
         <div className="flex-1">
           <div className="flex items-center gap-2">
             <h3 className="text-[17px] font-semibold tracking-tight">{PROVIDER_INFO[p].name}</h3>
@@ -188,7 +222,7 @@ export default function SettingsView({
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-5xl space-y-4 px-8 py-8">
         <Card>
-          <CardTitle sub="Your keys are encrypted on this PC with Windows' secure storage. They never go into the code or leave this computer except to call each AI.">General</CardTitle>
+          <CardTitle sub="Your keys are encrypted on this PC with Windows' secure storage. They never go into the code or leave this computer except to call each AI. Click an AI's picture to give it your own image.">General</CardTitle>
           <div className="grid grid-cols-3 gap-4">
             <div>
               <Label hint="the app stops here">Monthly cap (USD)</Label>
@@ -234,6 +268,13 @@ export default function SettingsView({
               cfg={settings.providers[p]}
               hasKey={keys[p]}
               onKeys={onKeys}
+              hasAvatar={!!settings.avatars?.[p]}
+              onAvatar={(url) => {
+                const avatars = { ...(settings.avatars ?? {}) }
+                if (url) avatars[p] = url
+                else delete avatars[p]
+                save({ ...settings, avatars })
+              }}
               onCfg={(c) => save({ ...settings, providers: { ...settings.providers, [p]: c } })}
             />
           ))}

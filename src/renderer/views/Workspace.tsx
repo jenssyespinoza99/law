@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import { ArrowUp, Check, Copy, Paperclip, RotateCcw, Square, X, Zap, AlertTriangle, KeyRound } from 'lucide-react'
 import { PROVIDERS, PROVIDER_INFO, type Estimate, type Job, type Mode, type PanelState, type ProviderId, type RunRequest, type Settings, type Thread } from '../../shared/types'
 import { api } from '../api'
+import { Avatar } from '../components/Avatar'
 import { Badge, Button, Dot, Modal, Segmented, Switch, Textarea, cn, money, moneySmart } from '../components/ui'
 
 const MODES: { value: Mode; label: string; title: string }[] = [
@@ -20,17 +21,6 @@ function Md({ text, small }: { text: string; small?: boolean }) {
   )
 }
 
-function Initial({ p, size = 28 }: { p: ProviderId; size?: number }) {
-  return (
-    <div
-      className="flex shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-neutral-200"
-      style={{ width: size, height: size }}
-    >
-      {PROVIDER_INFO[p].name[0]}
-      {p === 'chatgpt' ? 'G' : ''}
-    </div>
-  )
-}
 
 // ---------------- Panel ----------------
 function ProviderPanel({ p, entries, active }: { p: ProviderId; entries: [string, PanelState][]; active: boolean }) {
@@ -49,7 +39,7 @@ function ProviderPanel({ p, entries, active }: { p: ProviderId; entries: [string
   return (
     <div className={cn('flex h-[340px] min-w-0 flex-col rounded-3xl bg-card', !active && 'opacity-45')}>
       <div className="flex items-center gap-2.5 px-4 pt-4">
-        <Initial p={p} />
+        <Avatar p={p} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-sm font-semibold">
             {PROVIDER_INFO[p].name}
@@ -208,7 +198,7 @@ function JobView({
       {(finalText || final?.status === 'thinking' || final?.status === 'error') && (
         <div className="rounded-3xl bg-card p-6">
           <div className="mb-4 flex items-center gap-2.5">
-            {final && <Initial p={final.provider} />}
+            {final && <Avatar p={final.provider} />}
             <div>
               <div className="text-sm font-semibold">{job.mode === 'council' ? 'Team answer' : 'Answer'}</div>
               <div className="text-xs text-muted-foreground">
@@ -394,7 +384,7 @@ export default function Workspace({
                       className={cn('cursor-default rounded-3xl bg-card p-4 text-left transition-colors', !on && 'hover:bg-[#1c1c1c]')}
                     >
                       <div className="flex items-center justify-between">
-                        <Initial p={p} size={26} />
+                        <Avatar p={p} size={26} />
                         <Dot status={on ? 'ready' : 'off'} />
                       </div>
                       <div className="mt-3 text-sm font-semibold">{PROVIDER_INFO[p].name}</div>

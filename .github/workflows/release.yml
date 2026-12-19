@@ -24,15 +24,18 @@ jobs:
       - name: Set version (1.0.<build number>)
         shell: bash
         run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version
-      # GitHub only accepts a published release whose tag already exists,
-      # so create and push the version tag before electron-builder publishes.
-      - name: Create release tag
+      # Create the tag and the release up front. GitHub rejects a published
+      # release whose tag doesn't exist yet, and if electron-builder creates
+      # the release itself, its parallel uploads can each create a separate
+      # release. With one release in place, every file is uploaded to it.
+      - name: Create release
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.0.${{ github.run_number }}"
-          if ! git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
-            git tag "$TAG" "$GITHUB_SHA"
-            git push origin "refs/tags/$TAG"
+          VERSION="1.0.${{ github.run_number }}"
+          if ! gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes ""
           fi
       - name: Build and publish
         run: npm run release:win

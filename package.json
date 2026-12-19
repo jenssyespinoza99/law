@@ -5,7 +5,7 @@
   "main": "dist/main.js",
   "scripts": {
     "build:renderer": "vite build",
-    "build:main": "esbuild src/main/main.ts --bundle --platform=node --format=cjs --target=node20 --external:electron --external:electron-updater --outfile=dist/main.js && esbuild src/preload/preload.ts --bundle --platform=node --format=cjs --target=node20 --external:electron --outfile=dist/preload.js",
+    "build:main": "esbuild src/main/main.ts --bundle --platform=node --format=cjs --target=node20 --external:electron --external:electron-updater --external:electron-log --outfile=dist/main.js && esbuild src/preload/preload.ts --bundle --platform=node --format=cjs --target=node20 --external:electron --outfile=dist/preload.js",
     "build": "npm run build:renderer && npm run build:main",
     "typecheck": "tsc --noEmit",
     "start": "npm run build && electron .",
@@ -38,6 +38,7 @@
     "vite": "^8.4.4"
   },
   "dependencies": {
+    "electron-log": "^5.4.4",
     "electron-updater": "^6.8.11"
   },
   "productName": "LAW",
@@ -68,12 +69,13 @@
       "artifactName": "LAW-Setup-${version}.${ext}"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "LAW"
+      "shortcutName": "LAW",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
     },
     "mac": {
       "target": [

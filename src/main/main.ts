@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import path from 'node:path'
 import { autoUpdater } from 'electron-updater'
+import log from 'electron-log/main'
 import { Engine } from './engine'
 import { listModels } from './providers'
 import {
@@ -18,6 +19,14 @@ import {
 import type { EngineEvent, ProviderId, RunRequest, Settings, UpdateStatus } from '../shared/types'
 
 app.setAppUserModelId('com.jenssy.law')
+
+// ---------- logging: everything goes to %APPDATA%/LAW/logs/main.log ----------
+log.initialize()
+log.transports.file.maxSize = 5 * 1024 * 1024
+log.info(`LAW ${app.getVersion()} starting on ${process.platform} ${process.arch}`)
+process.on('uncaughtException', (e) => log.error('uncaughtException', e))
+process.on('unhandledRejection', (e) => log.error('unhandledRejection', e))
+app.on('child-process-gone', (_e, d) => log.error('child-process-gone', d))
 let win: BrowserWindow | null = null
 
 const send = (channel: string, payload: unknown) => {
@@ -46,6 +55,12 @@ function createWindow() {
     }
   })
   win.once('ready-to-show', () => win?.show())
+  // If the window's page ever crashes, log it and bring it back instead of leaving a dead window.
+  win.webContents.on('render-process-gone', (_e, d) => {
+    log.error('render-process-gone', d)
+    if (d.reason !== 'clean-exit' && win && !win.isDestroyed()) setTimeout(() => win?.reload(), 500)
+  })
+  win.on('unresponsive', () => log.warn('window unresponsive'))
   // Links open in the real browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) shell.openExternal(url)
@@ -84,6 +99,7 @@ ipcMain.handle('engine:estimate', (_e, req: RunRequest) => engine.estimate(req))
 ipcMain.handle('engine:run', (_e, req: RunRequest) => engine.run(req))
 ipcMain.handle('engine:stop', (_e, jobId: string) => engine.stop(jobId))
 ipcMain.handle('app:version', () => app.getVersion())
+ipcMain.handle('app:openLogs', () => shell.openPath(path.dirname(log.transports.file.getFile().path)))
 
 // ---------- auto-update (GitHub Releases) ----------
 let updateStatus: UpdateStatus = { state: 'idle' }
@@ -92,24 +108,55 @@ const setUpdate = (u: UpdateStatus) => {
   send('update', u)
 }
 ipcMain.handle('update:status', () => updateStatus)
-ipcMain.handle('update:check', () => (app.isPackaged ? autoUpdater.checkForUpdates().catch(() => null) : null))
+ipcMain.handle('update:check', () => {
+  if (!app.isPackaged || updateStatus.state === 'downloading' || updateStatus.state === 'ready') return null
+  return autoUpdater.checkForUpdates().then(() => null).catch((e) => {
+    log.warn('manual update check failed', e)
+    return null
+  })
+})
+let installing = false
 ipcMain.handle('update:install', () => {
+  if (installing) return
+  installing = true
+  log.info('installing update')
   flushAll()
-  autoUpdater.quitAndInstall()
+  // Close the window first so nothing holds files open, then install silently and reopen LAW.
+  setImmediate(() => {
+    app.removeAllListeners('window-all-closed')
+    BrowserWindow.getAllWindows().forEach((w) => w.destroy())
+    autoUpdater.quitAndInstall(true, true)
+  })
 })
 
 function initUpdater() {
   if (!app.isPackaged) return
+  autoUpdater.logger = log
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
+  // Full downloads are more reliable than patching the old installer piece by piece.
+  autoUpdater.disableDifferentialDownload = true
+  let lastSent = 0
   autoUpdater.on('checking-for-update', () => setUpdate({ state: 'checking' }))
   autoUpdater.on('update-available', (i) => setUpdate({ state: 'downloading', version: i.version, progress: 0 }))
   autoUpdater.on('update-not-available', () => setUpdate({ state: 'none' }))
-  autoUpdater.on('download-progress', (p) => setUpdate({ ...updateStatus, state: 'downloading', progress: p.percent }))
+  autoUpdater.on('download-progress', (p) => {
+    const now = Date.now()
+    if (now - lastSent < 500 && p.percent < 100) return
+    lastSent = now
+    setUpdate({ ...updateStatus, state: 'downloading', progress: p.percent })
+  })
   autoUpdater.on('update-downloaded', (i) => setUpdate({ state: 'ready', version: i.version }))
-  autoUpdater.on('error', (e) => setUpdate({ state: 'error', message: String(e?.message ?? e) }))
-  autoUpdater.checkForUpdates().catch(() => null)
-  setInterval(() => autoUpdater.checkForUpdates().catch(() => null), 1000 * 60 * 60 * 3)
+  autoUpdater.on('error', (e) => {
+    log.error('updater error', e)
+    setUpdate({ state: 'error', message: String(e?.message ?? e) })
+  })
+  const check = () => {
+    if (updateStatus.state === 'downloading' || updateStatus.state === 'ready') return
+    autoUpdater.checkForUpdates().catch((e) => log.warn('update check failed', e))
+  }
+  setTimeout(check, 5000)
+  setInterval(check, 1000 * 60 * 60 * 3)
 }
 
 const gotLock = app.requestSingleInstanceLock()

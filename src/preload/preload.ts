@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('law', {
   run: (req: unknown) => invoke('engine:run', req),
   stop: (jobId: string) => invoke('engine:stop', jobId),
   version: () => invoke('app:version'),
+  openLogs: () => invoke('app:openLogs'),
   updateStatus: () => invoke('update:status'),
   checkUpdate: () => invoke('update:check'),
   installUpdate: () => invoke('update:install'),

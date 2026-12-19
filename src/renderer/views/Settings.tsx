@@ -280,6 +280,9 @@ export default function SettingsView({
               >
                 {checking ? <Loader2 size={14} className="animate-spin" /> : null} Check for updates
               </Button>
+              <button onClick={() => api().openLogs()} className="mt-2 w-full text-center text-xs text-muted-foreground hover:text-foreground">
+                Open log folder
+              </button>
             </div>
           </div>
         </Card>

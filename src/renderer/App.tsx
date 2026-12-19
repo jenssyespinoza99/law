@@ -172,6 +172,20 @@ export default function App() {
               <Progress value={update.progress ?? 0} className="mt-2" />
             </div>
           )}
+          {update.state === 'error' && (
+            <div className="rounded-2xl bg-card p-4 text-xs text-muted-foreground">
+              <div className="text-[13px] font-medium text-foreground">Update didn't finish</div>
+              <div className="mt-0.5 line-clamp-2" title={update.message}>{update.message}</div>
+              <div className="mt-3 flex gap-2">
+                <Button size="sm" variant="secondary" className="flex-1" onClick={() => api().checkUpdate()}>
+                  Try again
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => api().openLogs()}>
+                  Logs
+                </Button>
+              </div>
+            </div>
+          )}
           <button onClick={() => setView('spending')} className="block w-full cursor-default rounded-2xl bg-card p-4 text-left transition-colors hover:bg-[#1c1c1c]">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>This month</span>

@@ -15,6 +15,7 @@ export interface LawApi {
   run(req: RunRequest): Promise<{ jobId: string; threadId: string }>
   stop(jobId: string): Promise<void>
   version(): Promise<string>
+  openLogs(): Promise<string>
   updateStatus(): Promise<UpdateStatus>
   checkUpdate(): Promise<unknown>
   installUpdate(): Promise<void>

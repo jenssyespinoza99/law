@@ -27,6 +27,34 @@ function PriceInput({ value, onChange }: { value: number | undefined; onChange: 
   )
 }
 
+function ModelPicker({ value, models, onChange }: { value: string; models: string[]; onChange: (v: string) => void }) {
+  const [custom, setCustom] = useState(false)
+  if (!models.length || custom) {
+    return (
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <Input value={value} onChange={(e) => onChange(e.target.value.trim())} placeholder="model name" className="h-8 px-3 font-mono text-[12.5px]" />
+        {models.length > 0 && (
+          <button onClick={() => setCustom(false)} className="shrink-0 px-1 text-[11px] text-muted-foreground hover:text-foreground">
+            List
+          </button>
+        )}
+      </div>
+    )
+  }
+  const options = models.includes(value) || !value ? models : [value, ...models]
+  return (
+    <Select
+      value={value}
+      onChange={(v) => (v === '__custom__' ? setCustom(true) : onChange(v))}
+      options={[
+        ...options.map((m) => ({ value: m, label: models.includes(m) ? m : `${m} (not on your key's list)` })),
+        { value: '__custom__', label: 'Type a name…' }
+      ]}
+      className="h-8 min-w-0 flex-1 px-3 font-mono text-[12.5px]"
+    />
+  )
+}
+
 function ProviderCard({
   p,
   cfg,
@@ -34,13 +62,17 @@ function ProviderCard({
   onCfg,
   onKeys,
   hasAvatar,
-  onAvatar
+  onAvatar,
+  savedModels,
+  onModels
 }: {
   p: ProviderId
   cfg: ProviderConfig
   hasKey: boolean
   hasAvatar: boolean
   onAvatar: (dataUrl: string | null) => void
+  savedModels: string[]
+  onModels: (list: string[]) => void
   onCfg: (c: ProviderConfig) => void
   onKeys: (k: Record<ProviderId, boolean>) => void
 }) {
@@ -48,7 +80,7 @@ function ProviderCard({
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  const [models, setModels] = useState<string[]>([])
+  const models = savedModels
 
   async function saveKey() {
     if (!key.trim()) return
@@ -69,7 +101,7 @@ function ProviderCard({
     setMsg(null)
     try {
       const list = await api().testKey(p)
-      setModels(list)
+      onModels(list)
       setMsg({ ok: true, text: `Connected. ${list.length} models available.` })
     } catch (e: any) {
       setMsg({ ok: false, text: clean(e) })
@@ -80,7 +112,6 @@ function ProviderCard({
 
   const setPrice = (model: string, field: 'input' | 'output', v: number) =>
     onCfg({ ...cfg, prices: { ...cfg.prices, [model]: { ...{ input: 0, output: 0 }, ...cfg.prices[model], [field]: v } } })
-  const listId = `models-${p}`
 
   return (
     <Card>
@@ -171,11 +202,6 @@ function ProviderCard({
         </p>
       )}
 
-      <datalist id={listId}>
-        {models.map((m) => (
-          <option key={m} value={m} />
-        ))}
-      </datalist>
 
       <div className="mt-6 grid grid-cols-[1fr_auto_auto] items-center gap-x-3 gap-y-3 text-sm">
         <span className="text-xs text-muted-foreground">Model</span>
@@ -183,21 +209,19 @@ function ProviderCard({
         <span className="w-[72px] text-right text-xs text-muted-foreground">Out $/1M</span>
         {(['normalModel', 'maxModel'] as const).map((field) => (
           <div key={field} className="contents">
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <span className="w-11 shrink-0 text-xs font-medium text-muted-foreground">{field === 'normalModel' ? 'Normal' : 'Max'}</span>
-              <Input
-                list={listId}
-                value={cfg[field]}
-                onChange={(e) => onCfg({ ...cfg, [field]: e.target.value.trim() })}
-                className="h-8 px-3 font-mono text-[12.5px]"
-              />
+              <ModelPicker value={cfg[field]} models={models} onChange={(v) => onCfg({ ...cfg, [field]: v })} />
             </div>
             <PriceInput value={cfg.prices[cfg[field]]?.input} onChange={(v) => setPrice(cfg[field], 'input', v)} />
             <PriceInput value={cfg.prices[cfg[field]]?.output} onChange={(v) => setPrice(cfg[field], 'output', v)} />
           </div>
         ))}
       </div>
-      {models.length === 0 && hasKey && <p className="mt-3 text-xs text-subtle">Press Test to load the exact model names your key can use.</p>}
+      {models.length === 0 && hasKey && <p className="mt-3 text-xs text-subtle">Press Test to load the models your key can use, then pick them from the list.</p>}
+      {(['normalModel', 'maxModel'] as const).some((f) => cfg[f] && !cfg.prices[cfg[f]]) && (
+        <p className="mt-3 text-xs text-amber-300/90">Add the price for this model so spending is tracked exactly. Until then LAW estimates high ($5 in / $25 out).</p>
+      )}
     </Card>
   )
 }
@@ -269,6 +293,8 @@ export default function SettingsView({
               hasKey={keys[p]}
               onKeys={onKeys}
               hasAvatar={!!settings.avatars?.[p]}
+              savedModels={settings.modelLists?.[p] ?? []}
+              onModels={(list) => save({ ...settings, modelLists: { ...(settings.modelLists ?? {}), [p]: list } })}
               onAvatar={(url) => {
                 const avatars = { ...(settings.avatars ?? {}) }
                 if (url) avatars[p] = url

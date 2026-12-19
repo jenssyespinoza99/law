@@ -26,6 +26,8 @@ export interface Settings {
   memory: string
   /** custom picture per AI (small data URL) */
   avatars?: Partial<Record<ProviderId, string>>
+  /** model names each key can use, saved when the key is tested */
+  modelLists?: Partial<Record<ProviderId, string[]>>
 }
 
 export interface UsageEntry {

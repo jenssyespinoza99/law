@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Eye, EyeOff, Loader2, Trash2, X } from 'lucide-react'
 import { PROVIDERS, PROVIDER_INFO, type ProviderConfig, type ProviderId, type Settings } from '../../shared/types'
 import { api } from '../api'
+import { getTheme, setTheme, type Theme } from '../theme'
 import { Avatar, imageToAvatar } from '../components/Avatar'
 import { Badge, Button, Card, CardTitle, Input, Label, Select, Switch } from '../components/ui'
 
@@ -81,6 +82,11 @@ function ProviderCard({
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const models = savedModels
+
+  // Load the model list by itself, so you pick from a dropdown instead of typing names.
+  useEffect(() => {
+    if (hasKey && savedModels.length === 0) test()
+  }, [hasKey])
 
   async function saveKey() {
     if (!key.trim()) return
@@ -241,15 +247,16 @@ export default function SettingsView({
 }) {
   const save = (s: Settings) => api().saveSettings(s).then(onSettings)
   const [checking, setChecking] = useState(false)
+  const [theme, setThemeState] = useState<Theme>(getTheme())
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-5xl space-y-4 px-8 py-8">
         <Card>
           <CardTitle sub="Your keys are encrypted on this PC with Windows' secure storage. They never go into the code or leave this computer except to call each AI. Click an AI's picture to give it your own image.">General</CardTitle>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-4 gap-4">
             <div>
-              <Label hint="the app stops here">Monthly cap (USD)</Label>
+              <Label>Monthly cap ($)</Label>
               <Input
                 type="number"
                 min="1"
@@ -259,11 +266,26 @@ export default function SettingsView({
               />
             </div>
             <div>
-              <Label hint="combines Council answers">Team lead</Label>
+              <Label>Team lead</Label>
               <Select
                 value={settings.leadProvider}
                 onChange={(v) => save({ ...settings, leadProvider: v as ProviderId })}
                 options={PROVIDERS.map((p) => ({ value: p, label: PROVIDER_INFO[p].name }))}
+              />
+            </div>
+            <div>
+              <Label>Theme</Label>
+              <Select
+                value={theme}
+                onChange={(v) => {
+                  setTheme(v as Theme)
+                  setThemeState(v as Theme)
+                }}
+                options={[
+                  { value: 'dark', label: 'Dark' },
+                  { value: 'light', label: 'Light' },
+                  { value: 'system', label: 'Match Windows' }
+                ]}
               />
             </div>
             <div>

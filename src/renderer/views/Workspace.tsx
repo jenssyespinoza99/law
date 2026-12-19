@@ -381,7 +381,7 @@ export default function Workspace({
                     <button
                       key={p}
                       onClick={on ? undefined : goSettings}
-                      className={cn('cursor-default rounded-3xl bg-card p-4 text-left transition-colors', !on && 'hover:bg-[#1c1c1c]')}
+                      className={cn('cursor-default rounded-3xl bg-card p-4 text-left transition-colors', !on && 'hover:bg-card-hover')}
                     >
                       <div className="flex items-center justify-between">
                         <Avatar p={p} size={26} />

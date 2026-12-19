@@ -99,6 +99,18 @@ ipcMain.handle('engine:estimate', (_e, req: RunRequest) => engine.estimate(req))
 ipcMain.handle('engine:run', (_e, req: RunRequest) => engine.run(req))
 ipcMain.handle('engine:stop', (_e, jobId: string) => engine.stop(jobId))
 ipcMain.handle('app:version', () => app.getVersion())
+ipcMain.handle('app:theme', (_e, t: 'dark' | 'light') => {
+  if (!win || win.isDestroyed()) return
+  const light = t === 'light'
+  win.setBackgroundColor(light ? '#f4f4f4' : '#0a0a0a')
+  if (process.platform !== 'darwin') {
+    try {
+      win.setTitleBarOverlay({ color: light ? '#f4f4f4' : '#0a0a0a', symbolColor: light ? '#525252' : '#a1a1a1', height: 44 })
+    } catch {
+      /* not supported on this platform */
+    }
+  }
+})
 ipcMain.handle('app:openLogs', () => shell.openPath(path.dirname(log.transports.file.getFile().path)))
 
 // ---------- auto-update (GitHub Releases) ----------

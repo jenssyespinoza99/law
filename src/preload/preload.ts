@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('law', {
   stop: (jobId: string) => invoke('engine:stop', jobId),
   version: () => invoke('app:version'),
   openLogs: () => invoke('app:openLogs'),
+  setTheme: (t: string) => invoke('app:theme', t),
   updateStatus: () => invoke('update:status'),
   checkUpdate: () => invoke('update:check'),
   installUpdate: () => invoke('update:install'),

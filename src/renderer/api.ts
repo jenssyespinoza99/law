@@ -16,6 +16,7 @@ export interface LawApi {
   stop(jobId: string): Promise<void>
   version(): Promise<string>
   openLogs(): Promise<string>
+  setTheme(t: 'dark' | 'light'): Promise<void>
   updateStatus(): Promise<UpdateStatus>
   checkUpdate(): Promise<unknown>
   installUpdate(): Promise<void>

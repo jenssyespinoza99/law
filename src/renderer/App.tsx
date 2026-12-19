@@ -88,7 +88,7 @@ export default function App() {
     <AvatarContext.Provider value={settings.avatars ?? {}}>
     <div className="flex h-full">
       {/* Sidebar */}
-      <aside className="flex w-64 shrink-0 flex-col border-r border-white/[0.06] bg-[#0c0c0c]">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-white/[0.06] bg-sidebar">
         <div className={cn('drag flex h-11 shrink-0 items-center', isMac ? 'pl-20' : 'pl-5')}>{!isMac && <Wordmark />}</div>
         {isMac && (
           <div className="px-5 pb-2">
@@ -186,7 +186,7 @@ export default function App() {
               </div>
             </div>
           )}
-          <button onClick={() => setView('spending')} className="block w-full cursor-default rounded-2xl bg-card p-4 text-left transition-colors hover:bg-[#1c1c1c]">
+          <button onClick={() => setView('spending')} className="block w-full cursor-default rounded-2xl bg-card p-4 text-left transition-colors hover:bg-card-hover">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>This month</span>
               <span>cap {money(settings.monthlyCap, 0)}</span>

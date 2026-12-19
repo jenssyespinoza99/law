@@ -31,21 +31,26 @@ export function Avatar({ p, size = 28, className }: { p: ProviderId; size?: numb
   )
 }
 
-/** Shrinks a picked image to a small square PNG so settings stay light. */
+/** Shrinks a picked image to a small square PNG so settings stay light.
+ *  Reads the file as a data URL (the app's security policy blocks blob: URLs). */
 export function imageToAvatar(file: File, size = 160): Promise<string> {
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file)
-    const img = new Image()
-    img.onload = () => {
-      const c = document.createElement('canvas')
-      c.width = c.height = size
-      const ctx = c.getContext('2d')!
-      const s = Math.min(img.width, img.height)
-      ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size)
-      URL.revokeObjectURL(url)
-      resolve(c.toDataURL('image/png'))
+    if (!file.type.startsWith('image/')) return reject(new Error('That file is not an image.'))
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error("Couldn't read that file."))
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const c = document.createElement('canvas')
+        c.width = c.height = size
+        const ctx = c.getContext('2d')!
+        const s = Math.min(img.width, img.height)
+        ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size)
+        resolve(c.toDataURL('image/png'))
+      }
+      img.onerror = () => reject(new Error("That image format isn't supported. Try PNG, JPG or WebP."))
+      img.src = String(reader.result)
     }
-    img.onerror = () => reject(new Error('That file is not an image.'))
-    img.src = url
+    reader.readAsDataURL(file)
   })
 }

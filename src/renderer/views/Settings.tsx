@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, Eye, EyeOff, Loader2, Trash2, X } from 'lucide-react'
 import { PROVIDERS, PROVIDER_INFO, type ProviderConfig, type ProviderId, type Settings } from '../../shared/types'
 import { api } from '../api'
@@ -80,6 +80,7 @@ function ProviderCard({
   const [key, setKey] = useState('')
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const models = savedModels
 
@@ -122,27 +123,33 @@ function ProviderCard({
   return (
     <Card>
       <div className="mb-5 flex items-start gap-4">
-        <div className="group relative">
-          <label title="Pick a picture for this AI" className="block cursor-pointer">
+        <div className="group relative flex flex-col items-center gap-1.5">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="hidden"
+            onChange={async (e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (!f) return
+              try {
+                onAvatar(await imageToAvatar(f))
+                setMsg({ ok: true, text: 'Picture updated.' })
+              } catch (err: any) {
+                setMsg({ ok: false, text: clean(err) })
+              }
+            }}
+          />
+          <button type="button" title="Pick a picture for this AI" onClick={() => fileRef.current?.click()} className="rounded-full">
             <Avatar p={p} size={48} className="ring-1 ring-white/10 transition-opacity group-hover:opacity-80" />
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={async (e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''
-                if (!f) return
-                try {
-                  onAvatar(await imageToAvatar(f))
-                } catch (err: any) {
-                  setMsg({ ok: false, text: clean(err) })
-                }
-              }}
-            />
-          </label>
+          </button>
+          <button type="button" onClick={() => fileRef.current?.click()} className="text-[11px] text-muted-foreground hover:text-foreground">
+            {hasAvatar ? 'Change' : 'Add photo'}
+          </button>
           {hasAvatar && (
             <button
+              type="button"
               title="Remove picture"
               onClick={() => onAvatar(null)}
               className="absolute -right-1 -top-1 hidden h-5 w-5 items-center justify-center rounded-full bg-neutral-700 text-neutral-200 group-hover:flex"

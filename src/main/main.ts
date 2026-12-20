@@ -5,6 +5,7 @@ import log from 'electron-log/main'
 import { Engine } from './engine'
 import { bubbleVisible, destroyBubble, hideBubble, initBubble, setBubbleState, showBubble } from './bubble'
 import { listModels } from './providers'
+import { destroyTray, floatingIconOn, initTray, setTrayStatus } from './tray'
 import {
   deleteThread,
   flushAll,
@@ -33,7 +34,7 @@ let win: BrowserWindow | null = null
 const send = (channel: string, payload: unknown) => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
 }
-// Track running Councils so the mini-mode icon can show progress and a "finished" dot.
+// Track running Councils so the tray and the floating icon can show progress and a "finished" state.
 const running = new Set<string>()
 const engine = new Engine((e: EngineEvent) => {
   send('engine', e)
@@ -41,8 +42,14 @@ const engine = new Engine((e: EngineEvent) => {
   const wasRunning = running.size > 0
   if (e.job.status === 'running') running.add(e.job.id)
   else running.delete(e.job.id)
-  if (running.size > 0) setBubbleState('working')
-  else if (wasRunning) setBubbleState(bubbleVisible() ? 'done' : 'idle')
+  const hidden = !win || win.isDestroyed() || !win.isVisible()
+  if (running.size > 0) {
+    setBubbleState('working')
+    setTrayStatus('working', hidden)
+  } else if (wasRunning) {
+    setBubbleState(bubbleVisible() ? 'done' : 'idle')
+    setTrayStatus(hidden ? 'done' : 'idle', hidden)
+  }
 })
 const preloadPath = () => path.join(__dirname, 'preload.js')
 
@@ -58,6 +65,8 @@ function createWindow() {
     titleBarStyle: 'hidden',
     titleBarOverlay: process.platform === 'darwin' ? true : { color: '#0a0a0a', symbolColor: '#a1a1a1', height: 44 },
     trafficLightPosition: { x: 16, y: 15 },
+    // LAW lives in the tray by the clock, not on the taskbar (see tray.ts).
+    skipTaskbar: process.platform === 'win32',
     show: false,
     webPreferences: {
       preload: preloadPath(),
@@ -67,13 +76,16 @@ function createWindow() {
     }
   })
   win.once('ready-to-show', () => win?.show())
-  // Mini mode: minimizing shrinks LAW into a small floating icon (see bubble.ts).
+  // Minimizing hides LAW to the tray, plus the floating icon if it's turned on (see bubble.ts).
   win.on('minimize', () => {
     if (!win || win.isDestroyed()) return
     win.hide()
-    showBubble(preloadPath())
+    if (floatingIconOn()) showBubble(preloadPath())
   })
-  win.on('show', hideBubble)
+  win.on('show', () => {
+    hideBubble()
+    if (running.size === 0) setTrayStatus('idle', false)
+  })
   win.on('closed', () => {
     win = null
     destroyBubble()
@@ -202,6 +214,14 @@ else {
   app.whenReady().then(() => {
     createWindow()
     bubbleCtl = initBubble({ getMain: () => win, preload: preloadPath(), onQuit: () => app.quit() })
+    initTray({
+      open: () => bubbleCtl?.showMain(),
+      toggle: () => {
+        if (win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()) win.hide()
+        else bubbleCtl?.showMain()
+      },
+      quit: () => app.quit()
+    })
     initUpdater()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -209,7 +229,10 @@ else {
   })
 }
 
-app.on('before-quit', flushAll)
+app.on('before-quit', () => {
+  flushAll()
+  destroyTray()
+})
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })

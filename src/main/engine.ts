@@ -149,8 +149,9 @@ export class Engine {
       })
       const inTok = r.inputTokens || Math.ceil(((opts.system ?? '').length + prompt.length) / 4)
       const outTok = r.outputTokens || Math.ceil(r.text.length / 4)
-      const { price, priced } = this.price(p, model)
-      const cost = (inTok * price.input + outTok * price.output) / 1_000_000
+      const { price, priced: inTable } = this.price(p, model)
+      const priced = inTable || r.cost !== undefined
+      const cost = r.cost ?? (inTok * price.input + outTok * price.output) / 1_000_000
       addUsage({
         id: randomUUID(),
         ts: Date.now(),

@@ -15,12 +15,30 @@ export interface CallResult {
   text: string
   inputTokens: number
   outputTokens: number
+  /** Actual USD cost when the provider reports it (tool and search fees included). */
+  cost?: number
 }
 
 const OPENAI_COMPAT: Partial<Record<ProviderId, string>> = {
   chatgpt: 'https://api.openai.com/v1',
-  grok: 'https://api.x.ai/v1',
-  perplexity: 'https://api.perplexity.ai'
+  grok: 'https://api.x.ai/v1'
+}
+
+const PERPLEXITY_API = 'https://api.perplexity.ai/v1'
+
+/**
+ * Perplexity retired its Sonar chat endpoint for the Agent API. Its effort
+ * levels (fast → xhigh) are offered as choices in Settings and search the web.
+ * The old Sonar names still work and map to the matching level.
+ */
+const PERPLEXITY_EFFORT_LEVELS = ['fast', 'low', 'medium', 'high', 'xhigh']
+const PERPLEXITY_EFFORT: Record<string, string> = {
+  ...Object.fromEntries(PERPLEXITY_EFFORT_LEVELS.map((e) => [e, e])),
+  sonar: 'fast',
+  'sonar-pro': 'fast',
+  'sonar-reasoning': 'low',
+  'sonar-reasoning-pro': 'low',
+  'sonar-deep-research': 'high'
 }
 
 /** Reads a Server-Sent Events stream and yields each `data:` payload. */
@@ -124,6 +142,79 @@ async function callOpenAICompat(a: CallArgs): Promise<CallResult> {
   return { text, inputTokens, outputTokens }
 }
 
+/** Perplexity Agent API (/v1/agent), streamed. */
+async function callPerplexity(a: CallArgs): Promise<CallResult> {
+  const body: Record<string, unknown> = {
+    instructions: a.system,
+    input: a.prompt,
+    max_output_tokens: a.maxTokens,
+    stream: true
+  }
+  const effort = PERPLEXITY_EFFORT[a.model]
+  if (effort) body.effort = effort
+  else {
+    // A direct model id such as "perplexity/sonar": turn web search on explicitly.
+    body.model = a.model
+    body.tools = [{ type: 'web_search' }]
+  }
+  const res = await fetch(`${PERPLEXITY_API}/agent`, {
+    method: 'POST',
+    signal: a.signal,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${a.apiKey}` },
+    body: JSON.stringify(body)
+  })
+  await ensureOk(res, a.provider)
+  let text = ''
+  let inputTokens = 0
+  let outputTokens = 0
+  let cost: number | undefined
+  let sources: string[] = []
+  const takeSources = (items: any[]) => {
+    const found = items
+      .filter((r) => r && typeof r.url === 'string')
+      .map((r) => (r.title ? `[${r.title}](${r.url})` : r.url))
+    if (found.length) sources = found
+  }
+  for await (const data of sse(res)) {
+    let j: any
+    try {
+      j = JSON.parse(data)
+    } catch {
+      continue
+    }
+    switch (j?.type) {
+      case 'response.output_text.delta':
+        if (j.delta) {
+          text += j.delta
+          a.onDelta(j.delta)
+        }
+        break
+      case 'response.reasoning.search_results':
+        takeSources(j.results ?? j.search_results ?? [])
+        break
+      case 'response.completed':
+      case 'response.incomplete': {
+        const r = j.response ?? {}
+        inputTokens = r.usage?.input_tokens ?? inputTokens
+        outputTokens = r.usage?.output_tokens ?? outputTokens
+        if (typeof r.usage?.cost?.total_cost === 'number') cost = r.usage.cost.total_cost
+        for (const item of r.output ?? []) {
+          if (item?.type === 'search_results') takeSources(item.results ?? item.search_results ?? [])
+        }
+        break
+      }
+      case 'response.failed':
+        throw new Error(`perplexity: ${j.error?.message ?? j.response?.error?.message ?? 'request failed'}`)
+    }
+  }
+  if (sources.length) {
+    const block = `\n\n**Sources**\n${sources.map((s, i) => `${i + 1}. ${s}`).join('\n')}`
+    text += block
+    a.onDelta(block)
+  }
+  return { text, inputTokens, outputTokens, cost }
+}
+
 async function callAnthropic(a: CallArgs): Promise<CallResult> {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -210,24 +301,26 @@ async function callGemini(a: CallArgs): Promise<CallResult> {
 export function callModel(a: CallArgs): Promise<CallResult> {
   if (a.provider === 'claude') return callAnthropic(a)
   if (a.provider === 'gemini') return callGemini(a)
+  if (a.provider === 'perplexity') return callPerplexity(a)
   return callOpenAICompat(a)
 }
-
-const PERPLEXITY_MODELS = ['sonar', 'sonar-pro', 'sonar-reasoning', 'sonar-reasoning-pro', 'sonar-deep-research']
 
 /** Checks a key and returns the models it can use. */
 export async function listModels(provider: ProviderId, apiKey: string): Promise<string[]> {
   const signal = AbortSignal.timeout(20000)
   if (provider === 'perplexity') {
-    // No public model list endpoint: verify the key with a tiny request.
-    const res = await fetch('https://api.perplexity.ai/chat/completions', {
-      method: 'POST',
+    // Listing models checks the key without spending anything.
+    const res = await fetch(`${PERPLEXITY_API}/models`, {
       signal,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model: 'sonar', max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] })
+      headers: { Authorization: `Bearer ${apiKey}` }
     })
     await ensureOk(res, provider)
-    return PERPLEXITY_MODELS
+    const j: any = await res.json()
+    const own = (j.data ?? [])
+      .map((m: any) => String(m.id))
+      .filter((id: string) => id.startsWith('perplexity/'))
+      .sort()
+    return [...PERPLEXITY_EFFORT_LEVELS, ...own]
   }
   if (provider === 'claude') {
     const res = await fetch('https://api.anthropic.com/v1/models?limit=100', {

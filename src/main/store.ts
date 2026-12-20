@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Job, ProviderId, Settings, Thread, UsageEntry } from '../shared/types'
+import type { Job, ProviderConfig, ProviderId, Settings, Thread, UsageEntry } from '../shared/types'
 
 const dir = () => app.getPath('userData')
 const file = (name: string) => path.join(dir(), name)
@@ -36,12 +36,13 @@ export const DEFAULT_SETTINGS: Settings = {
     claude: {
       enabled: true,
       normalModel: 'claude-sonnet-5-5',
-      maxModel: 'claude-opus-5-5',
+      maxModel: 'claude-fable-5-2',
       fastModel: 'claude-haiku-5-5',
       prices: {
         'claude-haiku-5-5': { input: 0.1, output: 0.5 },
         'claude-sonnet-5-5': { input: 2, output: 10 },
-        'claude-opus-5-5': { input: 4, output: 20 }
+        'claude-opus-5-5': { input: 4, output: 20 },
+        'claude-fable-5-2': { input: 8, output: 40 }
       }
     },
     chatgpt: {
@@ -50,34 +51,37 @@ export const DEFAULT_SETTINGS: Settings = {
       maxModel: 'gpt-6.3-astra',
       prices: {
         'gpt-6.2-sol': { input: 2, output: 10 },
-        'gpt-6.2-astra-pro': { input: 8, output: 40 }
+        'gpt-6.3-astra': { input: 8, output: 40 }
       }
     },
     gemini: {
       enabled: true,
       normalModel: 'gemini-3.8-flash',
-      maxModel: 'gemini-4-argon',
+      maxModel: 'gemini-4-carbon',
       prices: {
+        // Google's price for 3.8 Flash from Jan 1, 2027 ($0.75 / $3.75 until then).
         'gemini-3.8-flash': { input: 1.5, output: 7.5 },
-        'gemini-4-argon': { input: 4, output: 20 }
+        'gemini-4-carbon': { input: 4, output: 20 }
       }
     },
     grok: {
       enabled: true,
-      normalModel: 'grok-4.20',
+      normalModel: 'grok-4.3',
       maxModel: 'grok-4.7',
       prices: {
-        'grok-4.20': { input: 1.25, output: 2.5 },
-        'grok-4.6': { input: 2, output: 6 }
+        'grok-4.3': { input: 1.25, output: 2.5 },
+        'grok-4.7': { input: 2, output: 6 }
       }
     },
     perplexity: {
       enabled: true,
-      normalModel: 'sonar-pro',
-      maxModel: 'sonar-reasoning-pro',
+      // Agent API effort levels (see providers.ts). Perplexity reports the real
+      // cost of each answer, search fees included; these prices are for estimates.
+      normalModel: 'low',
+      maxModel: 'high',
       prices: {
-        'sonar-pro': { input: 3, output: 15 },
-        'sonar-reasoning-pro': { input: 2, output: 8 }
+        low: { input: 0.1, output: 0.5 },
+        high: { input: 1, output: 5 }
       }
     }
   }
@@ -90,17 +94,16 @@ const KNOWN_PRICES: Record<ProviderId, Record<string, { input: number; output: n
     'claude-haiku-5-5': { input: 0.1, output: 0.5 },
     'claude-sonnet-5-5': { input: 2, output: 10 },
     'claude-opus-5-5': { input: 4, output: 20 },
-    'claude-fable-5-2': { input: 10, output: 50 }
+    'claude-fable-5-2': { input: 8, output: 40 }
   },
   chatgpt: {
     'gpt-6.2-sol': { input: 2, output: 10 },
     'gpt-6.2-astra': { input: 8, output: 40 },
-    'gpt-6.3-astra': { input: 8, output: 40 },
-    'gpt-6.2-astra-pro': { input: 8, output: 40 }
+    'gpt-6.3-astra': { input: 8, output: 40 }
   },
   gemini: {
     'gemini-3.8-flash': { input: 1.5, output: 7.5 },
-    'gemini-4-argon': { input: 4, output: 20 }
+    'gemini-4-carbon': { input: 4, output: 20 }
   },
   grok: {
     'grok-4.20': { input: 1.25, output: 2.5 },
@@ -109,20 +112,64 @@ const KNOWN_PRICES: Record<ProviderId, Record<string, { input: number; output: n
     'grok-4.7': { input: 2, output: 6 }
   },
   perplexity: {
-    'sonar-pro': { input: 3, output: 15 },
-    'sonar-reasoning-pro': { input: 2, output: 8 }
+    low: { input: 0.1, output: 0.5 },
+    high: { input: 1, output: 5 }
   }
+}
+
+/**
+ * Defaults from earlier versions. A saved choice that is still one of these was
+ * never picked by the user, so it moves to the current best default.
+ */
+const OLD_DEFAULTS: Record<ProviderId, string[]> = {
+  claude: ['claude-opus-5-5'],
+  chatgpt: ['gpt-6.2-astra-pro'],
+  gemini: ['gemini-4-argon'],
+  grok: ['grok-4.20', 'grok-4.6'],
+  perplexity: ['sonar-pro', 'sonar-reasoning-pro']
+}
+
+/** Wrong prices that earlier versions filled in and saved; replaced with the published ones. */
+const STALE_PRICES: Partial<Record<ProviderId, Record<string, { input: number; output: number }>>> = {
+  claude: { 'claude-fable-5-2': { input: 10, output: 50 } }
+}
+
+function withCurrentDefaults(saved: Partial<Record<ProviderId, ProviderConfig>>): Record<ProviderId, ProviderConfig> {
+  const out = { ...DEFAULT_SETTINGS.providers }
+  for (const p of Object.keys(out) as ProviderId[]) {
+    const d = DEFAULT_SETTINGS.providers[p]
+    const s = saved[p]
+    const savedPrices = { ...(s?.prices ?? {}) }
+    for (const [model, stale] of Object.entries(STALE_PRICES[p] ?? {})) {
+      const cur = savedPrices[model]
+      if (cur && cur.input === stale.input && cur.output === stale.output) delete savedPrices[model]
+    }
+    const prices = { ...KNOWN_PRICES[p], ...d.prices, ...savedPrices }
+    if (!s) {
+      out[p] = { ...d, prices }
+      continue
+    }
+    const pick = (v: string | undefined, def: string) => (!v || OLD_DEFAULTS[p].includes(v) ? def : v)
+    out[p] = {
+      ...d,
+      ...s,
+      normalModel: pick(s.normalModel, d.normalModel),
+      maxModel: pick(s.maxModel, d.maxModel),
+      prices
+    }
+  }
+  return out
 }
 
 let settings: Settings | null = null
 export function getSettings(): Settings {
   if (!settings) {
     const saved = readJson<Partial<Settings>>('settings.json', {})
-    const providers = { ...DEFAULT_SETTINGS.providers, ...(saved.providers ?? {}) }
-    for (const p of Object.keys(providers) as ProviderId[]) {
-      providers[p] = { ...providers[p], prices: { ...KNOWN_PRICES[p], ...providers[p].prices } }
+    settings = {
+      ...DEFAULT_SETTINGS,
+      ...saved,
+      providers: withCurrentDefaults(saved.providers ?? {})
     }
-    settings = { ...DEFAULT_SETTINGS, ...saved, providers }
   }
   return settings
 }

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { autoUpdater } from 'electron-updater'
 import log from 'electron-log/main'
 import { Engine } from './engine'
+import { bubbleVisible, destroyBubble, hideBubble, initBubble, setBubbleState, showBubble } from './bubble'
 import { listModels } from './providers'
 import {
   deleteThread,
@@ -32,7 +33,18 @@ let win: BrowserWindow | null = null
 const send = (channel: string, payload: unknown) => {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
 }
-const engine = new Engine((e: EngineEvent) => send('engine', e))
+// Track running Councils so the mini-mode icon can show progress and a "finished" dot.
+const running = new Set<string>()
+const engine = new Engine((e: EngineEvent) => {
+  send('engine', e)
+  if (e.type !== 'job') return
+  const wasRunning = running.size > 0
+  if (e.job.status === 'running') running.add(e.job.id)
+  else running.delete(e.job.id)
+  if (running.size > 0) setBubbleState('working')
+  else if (wasRunning) setBubbleState(bubbleVisible() ? 'done' : 'idle')
+})
+const preloadPath = () => path.join(__dirname, 'preload.js')
 
 function createWindow() {
   win = new BrowserWindow({
@@ -48,13 +60,24 @@ function createWindow() {
     trafficLightPosition: { x: 16, y: 15 },
     show: false,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: preloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true
     }
   })
   win.once('ready-to-show', () => win?.show())
+  // Mini mode: minimizing shrinks LAW into a small floating icon (see bubble.ts).
+  win.on('minimize', () => {
+    if (!win || win.isDestroyed()) return
+    win.hide()
+    showBubble(preloadPath())
+  })
+  win.on('show', hideBubble)
+  win.on('closed', () => {
+    win = null
+    destroyBubble()
+  })
   // If the window's page ever crashes, log it and bring it back instead of leaving a dead window.
   win.webContents.on('render-process-gone', (_e, d) => {
     log.error('render-process-gone', d)
@@ -174,14 +197,11 @@ function initUpdater() {
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
 else {
-  app.on('second-instance', () => {
-    if (win) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
-  })
+  let bubbleCtl: { showMain: () => void } | null = null
+  app.on('second-instance', () => bubbleCtl?.showMain())
   app.whenReady().then(() => {
     createWindow()
+    bubbleCtl = initBubble({ getMain: () => win, preload: preloadPath(), onQuit: () => app.quit() })
     initUpdater()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()

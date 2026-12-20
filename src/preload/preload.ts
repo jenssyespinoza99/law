@@ -28,5 +28,14 @@ contextBridge.exposeInMainWorld('law', {
   checkUpdate: () => invoke('update:check'),
   installUpdate: () => invoke('update:install'),
   onEngine: (cb: (e: any) => void) => on('engine', cb),
-  onUpdate: (cb: (u: any) => void) => on('update', cb)
+  onUpdate: (cb: (u: any) => void) => on('update', cb),
+  // Used only by the small floating LAW icon (mini mode).
+  bubble: {
+    open: () => ipcRenderer.send('bubble:open'),
+    menu: () => ipcRenderer.send('bubble:menu'),
+    dragStart: (x: number, y: number) => ipcRenderer.send('bubble:dragStart', x, y),
+    dragMove: (x: number, y: number) => ipcRenderer.send('bubble:dragMove', x, y),
+    dragEnd: () => ipcRenderer.send('bubble:dragEnd'),
+    onState: (cb: (s: string) => void) => on('bubble:state', cb)
+  }
 })
